@@ -1,0 +1,103 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function ownsResource() {
+      return isSignedIn() && resource.data.userId == request.auth.uid;
+    }
+
+    function ownsCreate() {
+      return isSignedIn()
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.userId is string
+        && request.resource.data.userId.size() > 0;
+    }
+
+    function ownsUpdate() {
+      return ownsResource()
+        && request.resource.data.userId == resource.data.userId;
+    }
+
+    function ownsQuestionCreate() {
+      return isSignedIn()
+        && request.resource.data.createdBy == request.auth.uid;
+    }
+
+    function ownsQuestionUpdate() {
+      return isSignedIn() && resource.data.createdBy == request.auth.uid;
+    }
+
+    // ─── Users ───────────────────────────────────────────────
+    match /users/{userId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId)
+        && request.resource.data.uid == userId;
+      allow update: if isOwner(userId)
+        && request.resource.data.uid == userId;
+      allow delete: if false;
+    }
+
+    // ─── AI-generated questions (shared read) ────────────────
+    match /questions/{questionId} {
+      allow read: if isSignedIn();
+      allow create: if ownsQuestionCreate();
+      allow update: if ownsQuestionUpdate();
+      allow delete: if ownsQuestionUpdate();
+    }
+
+    // ─── CBT test sessions ─────────────────────────────────────
+    match /tests/{testId} {
+      allow read: if ownsResource();
+      allow create: if ownsCreate();
+      allow update: if ownsUpdate();
+      allow delete: if ownsResource();
+    }
+
+    // ─── Test results ──────────────────────────────────────────
+    match /results/{resultId} {
+      allow read: if ownsResource();
+      allow create: if ownsCreate();
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // ─── User analytics ────────────────────────────────────────
+    match /analytics/{userId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId)
+        && request.resource.data.userId == userId;
+      allow update: if isOwner(userId)
+        && request.resource.data.userId == userId;
+      allow delete: if false;
+    }
+
+    // ─── PDF/DOC uploaded OMR tests ────────────────────────────
+    match /uploaded_tests/{testId} {
+      allow read: if ownsResource();
+      allow create: if ownsCreate();
+      allow update: if ownsUpdate();
+      allow delete: if ownsResource();
+    }
+
+    // ─── Bookmarks (Firestore-backed) ──────────────────────────
+    match /bookmarks/{bookmarkId} {
+      allow read: if ownsResource();
+      allow create: if ownsCreate();
+      allow update: if ownsUpdate();
+      allow delete: if ownsResource();
+    }
+
+    // Deny everything else
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
